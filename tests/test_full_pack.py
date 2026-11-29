@@ -700,11 +700,14 @@ class FullPackTests(unittest.TestCase):
 
 class SameAsHistoryTests(unittest.TestCase):
     def test_removed_patch_card_is_read_from_catalog_history(self):
-        import subprocess, publish_translation as pub
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        import os, subprocess, publish_translation as pub
+        # Host-injected Git config is unrelated to this test repository. Windows environment
+        # restoration can drop empty GIT_CONFIG_VALUE_n entries while preserving their count.
+        with patch.dict(os.environ,{'GIT_CONFIG_COUNT':'0'}), tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()  # Windows short TEMP aliases must not become Git's working directory.
             def git(*a):
-                subprocess.run(['git', *a], cwd=root, check=True, capture_output=True)
+                result=subprocess.run(['git', *a], cwd=root, capture_output=True)
+                self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
             git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't')
             (root/'patches').mkdir(); (root/'patches/p.zip').write_bytes(b'patch-bytes')
             card = dict(name='P', projectID=7, fileID=8, url=pub.RAW+'patches/p.zip')

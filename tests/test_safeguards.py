@@ -468,8 +468,9 @@ class QualityTests(Base):
         vanilla={'minecraft':{},'__terms__':{'oak log':'橡木原木','red':'紅色'},'__source__':'test'}
         older={'demo':{'item.demo.old':'舊東西'}}
         rows=self.rows(([{},{},older,vanilla],{'sources':['tw','cn','cn-1-20','vanilla']}))
-        self.assertEqual((rows['block.demo.oak']['origin'],rows['block.demo.oak']['proposed']),('official_vanilla','橡木原木'))
-        self.assertEqual(rows['item.demo.red']['origin'],'official_vanilla')
+        # English alone is not proof that a mod's block is the vanilla concept (Orange fruit/colour).
+        self.assertEqual((rows['block.demo.oak']['origin'],rows['block.demo.oak']['proposed']),('untranslated','Oak Log'))
+        self.assertEqual(rows['item.demo.red']['origin'],'untranslated')  # Red can be a mod's own name.
         self.assertEqual(rows['gui.demo.red']['origin'],'untranslated')  # a general word is not a vanilla name
         old=rows['item.demo.old']
         self.assertEqual(old['origin'],'cross_version_reference');self.assertIn('跨版本',old['issue'])

@@ -58,6 +58,36 @@ class Base(unittest.TestCase):
 
 
 class AiReviewTests(Base):
+    def test_official_colour_word_is_not_a_fruit_name_and_old_output_is_corrected(self):
+        en={'item.demo.orange':'Orange','block.demo.orange':'Orange'}
+        cn={k:'橙子' for k in en}
+        self.instance=self.pack('水果包',en,cn)
+        minecraft=self.instance/'kubejs/assets/minecraft/lang';minecraft.mkdir(parents=True)
+        (minecraft/'en_us.json').write_text(json.dumps({'item.minecraft.orange_dye':'Orange Dye'}),encoding='utf-8')
+        vanilla={'minecraft':{'block.minecraft.banner.base.orange':'橙色','item.minecraft.orange_dye':'橙色染料'},
+                 '__terms__':{'orange':'橙色'},'__source__':'fixture'}
+        refs=([{},{},vanilla],{'sources':['tw','cn','vanilla']})
+        first=self.make_plan(references=refs)
+        dye=next(r for r in first['rows'] if r['key']=='item.minecraft.orange_dye')
+        self.assertEqual((dye['origin'],dye['proposed']),('official_vanilla','橙色染料'))
+        rows=[r for r in first['rows'] if r['key'] in en]
+        self.assertEqual([r['proposed'] for r in rows],['橙子','橙子'])
+        self.assertTrue(all(r['origin']!='official_vanilla' for r in rows))
+        # The old output and its actual provenance, not an author-supplied Traditional translation.
+        lang=self.instance/'kubejs/assets/demo/lang/zh_tw.json'
+        lang.write_text(json.dumps({k:'橙色' for k in en},ensure_ascii=False),encoding='utf-8')
+        old=[dict(r,proposed='橙色',origin='official_vanilla',evidence='Minecraft 官方 zh_tw 譯名') for r in rows]
+        jobs.Provenance(self.home,self.instance).record(old)
+        repaired=self.make_plan(references=refs)
+        rows=[r for r in repaired['rows'] if r['key'] in en]
+        self.assertEqual([r['proposed'] for r in rows],['橙子','橙子'])
+        self.assertTrue(all(r['changed'] for r in rows))
+        # With no suitable source, keep the displayed word but expose the semantic doubt for review.
+        (self.instance/'kubejs/assets/demo/lang/zh_cn.json').unlink()
+        pending=self.make_plan(references=refs)
+        rows=[r for r in pending['rows'] if r['key'] in en]
+        self.assertTrue(all(r.get('name_doubt') and not r['changed'] for r in rows))
+
     def review(self,session):
         return ai.review(session,self.home,'account-model',lambda *_:None,client_factory=FakeClient)
 

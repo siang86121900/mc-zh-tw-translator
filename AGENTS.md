@@ -126,6 +126,7 @@
 - 由名稱代碼組成的語系鍵：模組 data 定義的生態域、結構、結構組、維度，所有語系檔都沒有的鍵補成語系條目（Audit.missing_names）寫進翻譯資源包。minecraft 底下的結構（full_translation_audit.VANILLA_STRUCTURES 與模組加在 minecraft 底下的）寫進已有 structure.minecraft.* 的指南針模組語系檔，沒有就不加；官方地圖與進度叫法（desktop_references.VANILLA_STRUCTURE_NAMES）優先；結構組沿用單數結構的譯名（singular_names）；名稱代碼和模組名相同時仍是地點；含希臘或西里爾字母的譯文不合格。
 - 地名檢查（使用者 2026-10-03 要求全部名稱都查）：Paxi 資源包只當參考（desktop_jobs.PAXI_PACKS）；指南針翻譯包只取中間名稱、括號英文不符就不用（plain_name）；本程式先前寫入的不冒充模組自帶繁中（LATE_ORIGINS）；同模組不同地方翻成同名時改用簡中轉繁（repeated_names）；繁簡意思不同、留英文、生態域叫法和地圖不同的列為疑點交 AI。原版結構舊叫法（VANILLA_WORDS）、巖→岩直接修正。名稱裡的生態域用官方繁中（使用者 2026-10-02：「這邊是沼澤，那邊也要顯示沼澤」），已知簡中叫法直接換（desktop_jobs.MAP_BIOME_WORDS），太常見的字不比對（PLAIN_BIOME_WORDS），模組自己的生態域不比對。
 - 書本以遊戲實際讀的那份核對沒有英文句子與簡體；非 xx_yy 語言代碼的書頁（同路徑有 en_us）與模型 credit 不是要翻的英文。
+- 書本技術欄位連同子欄位一律不翻（translator.book_text_path，含 Patchouli multiblock.mapping）；空白不代表顯示文字。既有中文代碼只對照同檔同位置的原始資源 ID 還原（book_code_value），不送 AI、不套記憶；舊報告寫入前重新核對原檔，修復可還原且重跑不再寫入。
 - 資料檔命名、卻沒有任何語系檔定義的語系鍵（translate＋fallback、拿英文句子當鍵）補成條目寫進翻譯資源包（Audit.data_keys）；模組把資料檔英文句子交給 Component.translatable 的格式列在 DATA_KEY_SENTENCES，新增前先查模組程式。模組自己的書與百科格式寫進翻譯資源包；模組用自己的點陣字型、沒有中文時保留英文並灰字說明。
 - 語系檔照 Gson 寬鬆讀法：//、/* */、# 行尾註解略過；遊戲也讀不了的壞檔視為讀取失敗。附帶語言包裡未安裝模組的文字略過（要有宣告的 modId、它的語系檔或世界生成資料）。檢查 en_us／zh_cn／zh_tw key 聯集；壓縮檔要解析內容。
 - 腳本、動態組句、class 字串、二進位與存檔任務明列實際支援與待查範圍；發現候選不代表可安全改寫；不改玩家交易與進度。

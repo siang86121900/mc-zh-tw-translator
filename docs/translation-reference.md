@@ -31,6 +31,8 @@
 
 ## 已知漏翻與覆蓋案例
 
+- Society 的 Atmospheric 6.1.1（block.atmospheric.orange，自帶簡中「橙子」）與 Pam's HarvestCraft 2 Trees 1.0.2（item.pamhc2trees.orangeitem，整合包 KubeJS 提供簡中）原文都是 Orange；舊出處紀錄明確是 official_vanilla／Minecraft 官方 zh_tw 譯名，來自原版旗幟顏色，並非 AI 或模組作者的譯文。移除英文同名的全域原版候選；原版原鍵與已查證結構名稱規則保留。舊紀錄只在同來源、同鍵、同英文及目前文字匹配時重新比對本模組來源，無可靠替代時不憑空命名。
+- Society Sunlit Valley 的 Patchouli 1.20.1-85 農夫年鑑：遊戲紀錄在 trees/letsdo/apple 的 multiblock 頁報 Failure parsing state matcher，接著使用整本空內容。原始 en_us、zh_cn 的 mapping.2 是 vinery:apple_leaves[can_grow_apples=true, has_apples=true]，先前 zh_tw 卻把 apple_leaves 翻成蘋果樹葉；darkcherry 同樣誤翻。掃描原本以字串含空白當玩家文字，且只檢查葉節點欄位，沒排除 mapping 容器。改用 book_text_path 排除整個技術路徑；技術列只用於對照原檔修復中文 ID，不作翻譯候選。套用舊報告時也核對路徑及原始代碼。2026-11-29 檔案檢查涵蓋本機已啟用資源包與其他書頁；不冒充遊戲內逐頁實測。
 - 2026-10-16 Cisco's Fantasy Medieval RPG（Ultimate 1.19.2、Dragonfyre 1.20.1）與 Craft to Exile 2 截圖查證：
   - L_Ender's Cataclysm 2.46（1.19.2）自帶的 `assets/cataclysm/lang/zh_tw.json` 第 257 行 `"block.cataclysm.void_crystal: "虛空水晶塊"` 少一個引號。遊戲記錄 `Skipped language file: cataclysm:lang/zh_tw.json`；1.19.2／1.20.1 的 ClientLanguage.loadFrom 對每個命名空間用一個 try 由下往上讀全部資源包，壞檔丟例外後整個命名空間結束，翻譯資源包雖然排在上面也沒被讀，所以災變全部英文。修法是把同一份譯文另放在 `assets/mctranslator_fix.cataclysm/lang/zh_tw.json`（語系鍵是全域的）。
   - Origins for Forge 1.10.0.9（1.20.1）與 1.7.1.7（1.19.2）：`io/github/edwinmindcraft/origins/api/origin/Origin` 與 `OriginLayer` 的 name、description（圖層另有 missing_name、missing_description）用 calio 的 `CalioCodecHelper.COMPONENT_CODEC`，它呼叫 `Component.Serializer.fromJson`，純字串就是照字面的文字；apoli 2.9.0.8／2.6.1.7 的 `PowerData.getName()`／`getDescription()` 則是 `Component.translatable(name)`，能力名稱與說明是語系鍵。Cisco's Rpg Origins 放在 `config/paxi/datapacks`，以前只有文字涵蓋檢查列出、沒有讀取器。

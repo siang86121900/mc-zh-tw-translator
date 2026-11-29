@@ -1662,7 +1662,7 @@ def present_mods(z, depth=0):
 # scan-26: "#" comments in language files (v0.39.0 changed the reader but not this, so More Sniffer Flowers stayed
 #          "unsupported" from the cache), FTB Quests chapters and Origins written inline (embedded_text), Origins powers.
 #          tests/test_safeguards.ScanCacheTests fails when the scan's code changes without a new version here.
-SCAN_CACHE_VERSION = 'scan-28'
+SCAN_CACHE_VERSION = 'scan-29'
 
 
 def scan_cache(home, instance):
@@ -2095,6 +2095,15 @@ def plan(instance: Path, home: Path, notify, cancelled=lambda:False, references=
                                            supported=False,reviewed=False,changed=False,**({'language_copy':True} if copy else {})))
                 counts['not_display' if hidden else 'context_candidate']+=1
             continue
+        if r.get('book_code'):
+            # Machine IDs never enter reference matching, confirmed memory, wording rules or AI.
+            # Only restore an unmistakably translated ID against this exact source path.
+            from .translator import book_code_value
+            if book_code_value(r.get('en')) and isinstance(r.get('current'),str) and HAN.search(r['current']):
+                decided.append(dict(slim(r),proposed=r['en'],origin='keep_original',evidence='book_code_restore',
+                                    issue='書本的技術代碼曾被誤翻，已準備還原原始代碼；保留其他譯文',
+                                    supported=True,reviewed=False,changed=True))
+            continue
         ns=memory_scope(r)
         if r['source'].startswith(PAXI_PACKS+'/'):
             counts['reference_only']+=1;continue  # read for its translations (instance_cn); the modpack author's file stays as it is
@@ -2172,6 +2181,12 @@ def plan(instance: Path, home: Path, notify, cancelled=lambda:False, references=
         # place in the order, so a source found later (the modpack's compass translation pack) still comes first.
         ours=provenance.lookup(r) if isinstance(existing,str) and existing==r['current'] else None
         late=bool(ours and ours.get('origin') in LATE_ORIGINS)
+        # Older versions borrowed vanilla names by English alone: Orange fruit became the banner
+        # colour 橙色. This provenance is not evidence of the same concept; try this mod's sources again.
+        unproven_vanilla=bool(ours and ours.get('origin')=='official_vanilla'
+                             and ours.get('evidence')=='Minecraft 官方 zh_tw 譯名'
+                             and not re.match(r'\w+\.minecraft\.',r['key']))
+        late=late or unproven_vanilla
         # A name an earlier version took from another mod with the same English (Numismatics' coin Cog became Small
         # Ships' 柯克船) is decided again from this mod's own sources, once; a name its own mod agrees on comes back
         # the same and is not written again (unify_suggested_terms).
@@ -2184,10 +2199,8 @@ def plan(instance: Path, home: Path, notify, cancelled=lambda:False, references=
         if not late:options.append(('existing_zh_tw',existing,r['source']))
         if vanilla:
             options.append(('official_vanilla',vanilla['minecraft'].get(r['key']) if ns=='minecraft' else None,'Minecraft 官方 zh_tw'))
-            # Whole-text official names only for name keys: a generic word such as "Red" may be a
-            # mod's own name (a dragon colour) and must not become the vanilla 紅色.
-            if NAME_KEY.match(r['key']):
-                options.append(('official_vanilla',vanilla['__terms__'].get(original.strip().casefold()),'Minecraft 官方 zh_tw 譯名'))
+            # A shared English name does not prove a vanilla concept: Orange can be a fruit.
+            # Use exact vanilla keys above; confirmed vanilla structures have their own rule.
         options+=[('same_source_zh_cn' if p==r['source'] else 'instance_zh_cn',plain_name(r['key'],v,english),p) for p,v in instance_cn.get((ns,r['key']),[])]
         options+=[('same_source_zh_cn' if p==r['source'] else 'instance_zh_cn',v,p) for p,v in instance_rp_cn.get((ns,r['key']),[])]
         options.append(('same_source_zh_cn',r['zh_cn'],r['source']))
@@ -2198,7 +2211,7 @@ def plan(instance: Path, home: Path, notify, cancelled=lambda:False, references=
         options+=stale_tw
         options+=cross
         term=MINECRAFT_GLOSSARY.get(original.lower())
-        if term and vanilla:term=vanilla['__terms__'].get(original.strip().casefold(),term)  # Mojang's own name wins
+        if term and vanilla:term=vanilla['__terms__'].get(original.strip().casefold(),term)  # only vetted whole glossary terms
         options.append(('glossary',term,'MINECRAFT_GLOSSARY'))
         if existing is None and isinstance(r['current'],str):
             # A zh_tw that still contains simplified characters is only a last-resort candidate.
@@ -2285,6 +2298,10 @@ def plan(instance: Path, home: Path, notify, cancelled=lambda:False, references=
             # Reference packs are people-written but not always in Taiwan wording (cloth-config's 設置 replaced
             # the mod's own correct 設定); the same unambiguous replacements apply to them.
             value=taiwan_wording(value);issue=(issue+'；' if issue else '')+'已把大陸用語改為台灣用語，請核對'
+        if unproven_vanilla and value==r['current'] and origin not in USER_ORIGINS:
+            doubt_note='先前僅憑英文同名套用原版譯名，尚未確認是同一概念，缺少本模組的可靠替代譯文'
+            extra['name_doubt']=[doubt_note]
+            issue=(issue+'；' if issue else '')+doubt_note
         if borrowed_name and value!=r['current'] and origin not in ('untranslated','keep_original'):
             # Settled once every row is decided (settle_borrowed): kept and checked, or changed back.
             extra['borrowed_back']=dict(kept=r['current'],own=value,own_origin=origin,own_evidence=evidence,own_issue=issue,
@@ -3797,6 +3814,18 @@ def apply_session(session, home, notify):
 def stage_and_apply(session, home, notify, work, stage_only=False, pack_base=None):
     instance=Path(session['instance']); report=Path(session['report'])
     ready=[r for r in session['rows'] if r.get('reviewed') and r.get('supported') and r.get('changed') and not r.get('installed')]
+    from .translator import book_text_path, book_code_value
+    for r in ready:
+        if r.get('kind')!='book' or r['key']=='text' or book_text_path(json.loads(r['key'])):continue
+        # Old sessions must not revive the bug. A repair must match the original read again now,
+        # not merely a book_code flag or a cached/edited 'en' in the report.
+        outer,inner=r['source'].split('!/',1)
+        original=(contained(instance,inner).read_bytes() if outer=='instance'
+                  else read_archive_entry(instance,outer,inner))
+        expected=at(parse(original),json.loads(r['key']))
+        if not (r.get('book_code') and r.get('evidence')=='book_code_restore' and
+                book_code_value(expected) and r.get('proposed')==expected):
+            raise ValueError('這份舊報告包含不可翻譯的書本技術代碼，已停止寫入；請重新執行一鍵完整翻譯並套用。')
     curseforge=is_curseforge(instance);routes={id(r):write_route(r,curseforge) for r in ready}
     tooltips=tooltip_texts(session['rows']);conflicts=tooltip_conflicts(session['rows'])
     for r in ready:

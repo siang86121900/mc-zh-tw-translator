@@ -2,7 +2,7 @@
 import argparse, hashlib, json, re, struct, zipfile, gzip, io, zlib
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
-from mc_zh_tw_translator.translator import CTE2QuestTranslator, PATCHOULI_SKIP_FIELDS
+from mc_zh_tw_translator.translator import CTE2QuestTranslator, PATCHOULI_SKIP_FIELDS, book_text_path
 from opencc import OpenCC
 from mc_zh_tw_translator.class_text import proven_strings, plain_strings, config_tooltips, developer_strings, JarFlow
 from mc_zh_tw_translator import embedded_text
@@ -837,7 +837,7 @@ class Audit:
                 if n.endswith('.txt'):
                     self.add(label+'!/'+n,'text',decode(raw),decode(twraw) if twraw else None,decode(cnraw) if cnraw else None,'book');continue
                 en=parse(raw);tw=parse(twraw) if twraw else {};cn=parse(cnraw) if cnraw else {}
-                text=lambda data:{tuple(p) for p,f,v in leaves(data) if f not in PATCHOULI_SKIP_FIELDS and not NOT_TEXT_FIELD.search(str(f))
+                text=lambda data:{tuple(p) for p,f,v in leaves(data) if book_text_path(p) and not NOT_TEXT_FIELD.search(str(f))
                                   and (f in DISPLAY or HAN.search(v) or (LATIN.search(v) and ' ' in v))}
                 shown=text(cn) if cn and not twraw else set()
                 # Only paragraphs the English has no place for at all (pages 2-9 of a 1-page stand-in) make the Chinese
@@ -854,7 +854,14 @@ class Audit:
                             self.rows[-1].update(cn_shape=True,stand_in=sorted({v for _,_,v in leaves(en)}))
                     self.counts['books_longer_in_chinese']+=1;continue
                 for path,field,value in leaves(en):
-                    if field in PATCHOULI_SKIP_FIELDS or NOT_TEXT_FIELD.search(str(field)):continue
+                    if not book_text_path(path):
+                        # Kept solely to compare old outputs with the original, never a translation candidate.
+                        # Own-pack rows also carry these values so the mod row sees what the game actually reads.
+                        if value.strip():
+                            self.add(label+'!/'+n,json.dumps(path),value,at(tw,path),None,'book')
+                            self.rows[-1]['book_code']=True
+                        continue
+                    if NOT_TEXT_FIELD.search(str(field)):continue
                     if field in DISPLAY or HAN.search(value) or (LATIN.search(value) and ' ' in value):
                         self.add(label+'!/'+n,json.dumps(path),value,at(tw,path),at(cn,path),'book')
             except Exception as e:self.errors.append([label,n,str(e)])

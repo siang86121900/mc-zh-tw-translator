@@ -179,6 +179,95 @@ class WorkflowTests(unittest.TestCase):
         sources={r['source'].split('!/')[-1] for r in self.make_plan()['rows'] if r['kind']=='book'}
         self.assertEqual(sources,{'assets/caves/books/en_us/root.txt'})
 
+    @patch('mc_zh_tw_translator.desktop_jobs.ensure_game_closed')
+    def test_book_block_mapping_is_never_translated_and_old_damage_is_repaired_once(self,_):
+        # Society's two fruit trees: spaces inside a block-state ID made it look like a sentence.
+        import copy
+        book=self.instance/'patchouli_books/almanac'
+        page={'name':'Apple Tree','pages':[{'type':'patchouli:multiblock','name':'Apple Tree',
+              'multiblock':{'pattern':[['02']], 'mapping':{
+                  'name':'vinery:apple_leaves[can_grow_apples=true, has_apples=true]',
+                  '2':'vinery:dark_cherry_leaves[can_grow_cherries=true, has_cherries=true]'}}}]}
+        cn=copy.deepcopy(page);cn['name']='苹果树';cn['pages'][0]['name']='苹果树'
+        for lang,data in (('en_us',page),('zh_cn',cn)):
+            f=book/lang/'entries/tree.json';f.parent.mkdir(parents=True)
+            f.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
+        first=self.confirm_all(self.make_plan())
+        self.assertFalse([r for r in first['rows'] if 'mapping' in r['key']])
+        apply_session(first,self.home,lambda *_:None)
+        target=book/'zh_tw/entries/tree.json';good=json.loads(target.read_bytes())
+        self.assertEqual(good['pages'][0]['multiblock'],page['pages'][0]['multiblock'])
+        bad=copy.deepcopy(good)
+        for key in ('name','2'):
+            bad['pages'][0]['multiblock']['mapping'][key]=bad['pages'][0]['multiblock']['mapping'][key].replace('leaves','樹葉')
+        target.write_text(json.dumps(bad,ensure_ascii=False),encoding='utf-8')
+        repair=self.confirm_all(self.make_plan())
+        rows=[r for r in repair['rows'] if 'mapping' in r['key']]
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all(r['origin']=='keep_original' and r['changed'] for r in rows))
+        done=apply_session(repair,self.home,lambda *_:None)
+        self.assertEqual(json.loads(target.read_bytes()),good)
+        self.assertFalse([r for r in self.make_plan()['rows'] if r.get('changed') and not r.get('installed')])
+        restore_backup(Path(done['backup']),self.instance)
+        self.assertEqual(json.loads(target.read_bytes()),bad)
+
+    def test_legacy_book_translation_also_preserves_technical_containers(self):
+        from mc_zh_tw_translator.translator import CTE2QuestTranslator
+        translator=object.__new__(CTE2QuestTranslator)
+        translator._translate_patchouli_string=lambda *_:'譯文'
+        mapping={'name':'demo:leaves[a=true, b=true]'}
+        self.assertEqual(translator._translate_patchouli_node('mapping',mapping),mapping)
+        original={'name':'Apple Tree','pages':[{'multiblock':{'mapping':mapping}}]}
+        old={'name':'蘋果樹','pages':[{'multiblock':{'mapping':mapping}}]}
+        merged=json.loads(translator._merge_patchouli_with_existing(json.dumps(original),json.dumps(old)))
+        self.assertEqual(merged['pages'],original['pages'])
+        self.assertEqual(merged['name'],'蘋果樹')
+
+    @patch('mc_zh_tw_translator.desktop_jobs.ensure_game_closed')
+    def test_old_book_report_cannot_write_translated_block_ids(self,_):
+        book=self.instance/'patchouli_books/almanac/en_us/entries/tree.json'
+        book.parent.mkdir(parents=True)
+        book.write_text(json.dumps({'name':'Apple Tree','pages':[{'mapping':{'2':
+            'vinery:apple_leaves[can_grow_apples=true, has_apples=true]'}}]}),encoding='utf-8')
+        result=self.make_plan()
+        result['rows'].append(dict(source='instance!/'+book.relative_to(self.instance).as_posix(),
+            key='["pages", 0, "mapping", "2"]',en='vinery:apple_leaves[can_grow_apples=true, has_apples=true]',
+            current=None,proposed='vinery:蘋果樹葉[can_grow_apples=true, has_apples=true]',
+            kind='book',origin='ai_translation',supported=True,changed=True,reviewed=True))
+        with self.assertRaisesRegex(ValueError,'書本.*代碼'):
+            apply_session(result,self.home,lambda *_:None)
+        self.assertFalse((book.parents[1].parent/'zh_tw/entries/tree.json').exists())
+
+    @patch('mc_zh_tw_translator.desktop_jobs.ensure_game_closed')
+    def test_old_resource_pack_book_code_is_repaired_without_changing_mod_or_other_words(self,_):
+        import zipfile
+        import copy
+        (self.instance/'mods').mkdir();(self.instance/'resourcepacks').mkdir()
+        page='assets/demo/patchouli_books/guide/{}/entries/tree.json'
+        original={'name':'Apple Tree','pages':[{'type':'patchouli:multiblock',
+                  'multiblock':{'pattern':[['0']], 'mapping':{'0':'demo:leaves[a=true, b=true]'}}}]}
+        (self.instance/'options.txt').write_text('lang:zh_tw\nresourcePacks:["vanilla","file/MCTranslator-zh_tw.zip"]\n',encoding='utf-8')
+        jar=self.instance/'mods/demo.jar'
+        with zipfile.ZipFile(jar,'w') as z:
+            z.writestr('META-INF/mods.toml','modLoader="javafml"\n[[mods]]\nmodId="demo"\n')
+            z.writestr(page.format('en_us'),json.dumps(original))
+        before=jar.read_bytes();translated=copy.deepcopy(original);translated['name']='既有的蘋果樹譯名'
+        translated['pages'][0]['multiblock']['mapping']['0']='demo:樹葉[a=true, b=true]'
+        with zipfile.ZipFile(self.instance/'resourcepacks/MCTranslator-zh_tw.zip','w') as z:
+            z.writestr('pack.mcmeta','{"pack":{"pack_format":15,"description":"x"}}')
+            z.writestr(page.format('zh_tw'),json.dumps(translated,ensure_ascii=False))
+        result=self.confirm_all(self.make_plan())
+        repairs=[r for r in result['rows'] if r.get('book_code')]
+        self.assertEqual(len(repairs),1)
+        self.assertEqual(repairs[0]['proposed'],'demo:leaves[a=true, b=true]')
+        apply_session(result,self.home,lambda *_:None)
+        with zipfile.ZipFile(self.instance/'resourcepacks/MCTranslator-zh_tw.zip') as z:
+            shown=json.loads(z.read(page.format('zh_tw')))
+        self.assertEqual(shown['name'],translated['name'])
+        self.assertEqual(shown['pages'],original['pages'])
+        self.assertEqual(jar.read_bytes(),before)
+        self.assertFalse([r for r in self.make_plan()['rows'] if r.get('changed') and not r.get('installed')])
+
     def test_broken_optional_chinese_and_nontext_json_do_not_block_translation(self):
         import zipfile
         (self.instance/'mods').mkdir()

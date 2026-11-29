@@ -122,7 +122,7 @@ PATCHOULI_TRANSLATE_FIELDS = {"name", "text", "title", "landing_text", "header",
 PATCHOULI_SKIP_FIELDS = {
     "type", "icon", "category", "image", "flag",
     "advancement", "trigger", "id", "link", "anchor",
-    "pattern", "key", "recipe", "input", "output",
+    "pattern", "mapping", "key", "recipe", "input", "output",
     "entity", "offset", "rotate", "default_rotation",
     "book_texture", "filler_texture", "crafting_texture",
     "model", "header_color", "nameplate_color", "link_color",
@@ -133,6 +133,20 @@ PATCHOULI_SKIP_FIELDS = {
     "sort_num", "mail_key", "priority",
     "entries", "relations", "link", "links",
 }
+
+def book_text_path(path):
+    """A field below a technical container stays technical, even when its key is 'name'.
+
+    Patchouli's multiblock mapping values are block-state commands, whose optional spaces
+    are syntax, not English words. The page's own name remains player-visible.
+    """
+    return not any(part in PATCHOULI_SKIP_FIELDS for part in path if isinstance(part,str))
+
+
+def book_code_value(value):
+    """Only plain resource IDs/block states can repair old Chinese IDs automatically; not NBT text."""
+    return isinstance(value,str) and re.fullmatch(
+        r'#?[a-z0-9_.-]+:[a-z0-9_./-]+(?:\[[a-z0-9_=, .-]+\])?',value) is not None
 
 # =============================================================================
 # 參考庫
@@ -744,9 +758,9 @@ class CTE2QuestTranslator:
         return self.restore_formatting(translated, value, fmt)
 
     def _translate_patchouli_node(self, field: str, value: Any, zh_cn_node: Any = None) -> Any:
+        if field in PATCHOULI_SKIP_FIELDS:
+            return value
         if isinstance(value, str):
-            if field in PATCHOULI_SKIP_FIELDS:
-                return value
             if field not in PATCHOULI_TRANSLATE_FIELDS:
                 return value
             zh_str = zh_cn_node if isinstance(zh_cn_node, str) else None
@@ -1169,11 +1183,11 @@ class CTE2QuestTranslator:
                 pass
 
         def merge_node(field, en_val, zh_tw_val, zh_cn_val):
+            if field in PATCHOULI_SKIP_FIELDS:
+                return zh_tw_val if zh_tw_val is not None else en_val
             if isinstance(en_val, str):
                 if isinstance(zh_tw_val, str) and zh_tw_val.strip() and zh_tw_val != en_val:
                     return zh_tw_val
-                if field in PATCHOULI_SKIP_FIELDS:
-                    return en_val
                 if field not in PATCHOULI_TRANSLATE_FIELDS:
                     return en_val
                 zh_cn_str = zh_cn_val if isinstance(zh_cn_val, str) else None
