@@ -329,8 +329,9 @@ v0.36.2 起，安裝整包會優先使用 CurseForge 已設定的 Minecraft 遊�
    - 複製 mods、config、kubejs、defaultconfigs 等伺服器需要的資料夾（翻好的任務、設定文字也一起帶過去）。存檔、材質包、光影和遊戲選項不複製，整合包本身不會被修改。
    - 從 NeoForge／Forge／Fabric 官方網站下載對應版本的伺服器程式，核對官方校驗碼後才安裝。
    - 自動試開伺服器。只給玩家端用的模組（例如 IMBlocker、Sodium、小地圖）會讓伺服器當掉，程式從當機紀錄找出是哪一個，移到「_已拿掉的模組」資料夾（不刪除），再重開，直到開得起來。
+   - 整合包沒有 spark（伺服器效能分析模組）時，從 CurseForge 下載核對後加進伺服器的 mods，並關閉它的背景錄製（`config/spark/config.json` 的 `backgroundProfiler`）。下載失敗不影響建立伺服器，結果寫在「伺服器說明.txt」。
    - 寫好 `run.bat` 和記憶體設定。記憶體依模組數量設定上限（以 1～10 人、同一台電腦也要開遊戲和其他遊戲來估算），可在 `user_jvm_args.txt` 修改。
-   - `server.properties` 使用指定的完整預設設定，包括允許飛行、生存模式、普通難度、最多 20 人、出生點保護 0、正版驗證開啟、PVP 開啟，以及視野與模擬距離 10。試開結束後也會套回這些設定；之後可自行編輯。
+   - `server.properties` 使用指定的完整預設設定，包括允許飛行、生存模式、普通難度、最多 20 人、出生點保護 0、正版驗證開啟、PVP 開啟，以及視野與模擬距離 10。試開結束後也會套回這些設定；之後可自行編輯。RCON 預設關閉；程式資料資料夾（MCTranslatorData）裡有 `server_rcon.properties` 時，新伺服器會照抄其中的 RCON 設定（enable-rcon、rcon.port、rcon.password、broadcast-rcon-to-ops），密碼只留在你的電腦，不會寫進伺服器說明。
 4. 完成後雙擊 `run.bat` 就能開伺服器。拿掉了哪些模組和原因、朋友怎麼連線，都寫在資料夾裡的「伺服器說明.txt」。
 
 限制：

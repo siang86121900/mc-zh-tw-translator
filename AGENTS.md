@@ -217,6 +217,8 @@
 - 伺服器程式只從 NeoForge／Forge／Fabric 官方站（server_pack.LOADER_HOSTS）取得並核對同站公布的 SHA-256；支援 NeoForge、1.17 以上 Forge 與 Fabric，Quilt 不支援（使用者 2026-10-03 選擇）。Java 依版本選（1.20.5 以上 21、1.17 以上 17、更舊 8），先用 CurseForge 的 Java，找不到就說明去哪裝，不自動下載。
 - EULA 每次由使用者本人在程式裡按「我同意」才寫入，程式與代理都不能代為同意。
 - 新建伺服器的 server.properties 用 server_pack.DEFAULT_PROPERTIES（使用者 2026-10-11 指定），試開前寫入、結束後套回，保留新版新增的其他設定；不改既有伺服器。
+- RCON（使用者 2026-12-08 指定）：新建伺服器照抄程式資料目錄 server_rcon.properties 的 RCON 四行（server_pack.LOCAL_PROPERTIES／RCON_KEYS，其他鍵不收），沒有這個檔就維持關閉；試開時關閉 RCON。密碼只存在使用者電腦，不寫進原始碼、測試、伺服器說明.txt 或 docs，也不自動產生新密碼。
+- spark（使用者 2026-12-08 指定；mc_zh_tw_translator.spark）：新建伺服器沒有 spark（modId spark，含停用）時，依 Minecraft 版本與載入器從 spark.FILES 加裝（Fabric 需要 Fabric API，沒有就不裝）；伺服器的 config/spark/config.json 只把 backgroundProfiler 設為 false，其他鍵保留，讀不懂不動。錄製由使用者自己用 RCON 操作，程式不加開服指令。下載走 patches.download_mod 校驗，失敗不擋建立伺服器並寫進伺服器說明.txt；只改新伺服器資料夾，不改整合包。spark 出新版時要下載核對後更新清單。測試不得真的下載。
 - 試開只自動拿掉有證據是玩家端專用的模組：invalid dist、找不到 net.minecraft.client／blaze3d／LWJGL 類別（Fabric 的 net.minecraft.class_數字）、模組自標 clientSideOnly 或 environment client、Mixin 塞進別的模組而引用玩家端類別（當機紀錄只寫被塞的模組時，從 debug.log 同執行緒最後一行「Mixing … from <config>」對回模組檔；被塞的模組保留；server_pack.mixin_culprit），以及需要已拿掉模組才能運作的。Fabric 錯誤句依電腦語言翻譯，相依問題讀 Reason: HARD_DEP，正常的 Error loading class 警告不算（server_pack.fabric_culprits）。其他錯誤不拿任何東西，白話說明是哪個模組。拿掉的移到 _已拿掉的模組（不刪），原因與當機紀錄那行寫進伺服器說明.txt。
 - 試開用空閒連接埠和自己的測試世界（server_pack.TRIAL_WORLD），結束後改回 25565 與 world 並移除測試世界。送出 stop 後繼續讀輸出直到結束；寫出當機紀錄後最多等 server_pack.CRASH_GRACE 秒就關閉並當成一次失敗試開。記憶體依模組數設 -Xmx（1～10 人，先保留遊戲與 6 GB）。run.bat 用試開成功的 Java、只用英文字元。
 - 自動試開只證明開得起來，進遊戲才出錯的抓不到，說明檔與結果要寫明；外部連線需要路由器或連線工具，程式只說明不代設定。
@@ -230,7 +232,7 @@
 ## 驗證與交付
 - 功能修改同步補回歸測試，測試用隔離資料，mock 不能冒充真實帳號、遊戲內或公開更新實測；沒做的驗證寫出原因。
 - 能用程式判斷的規則寫成測試，不只寫在本文件：違反過的規則補一個會失敗的檢查（例如 ButtonNameTests、ScanCacheTests），並測檢查本身抓得到錯；使用者回報的畫面問題先寫出重現的測試再修。
-- 測試分布：來源排序與 AI（tests/test_accuracy.py）、翻譯資源包（test_desktop.py）、翻譯資料包（test_data_pack.py）、分享與版本比對（test_patches.py）、一鍵安裝與加裝模組（test_install.py）、整包分享（test_full_pack.py）、同時多批 AI（test_codex_bridge.py）、檔案佔用（test_deployment.py）、防呆（test_safeguards.py：中斷還原、空間不足、選錯資料夾、查詢次數、重跑不寫入、數值與字形、補丁越界）、IMBlocker（test_imblocker.py）、Sweeper Maid（test_sweeper.py）、取放紀錄 Vonix Guardian（test_vonix.py）、建立伺服器（test_server_pack.py）。
+- 測試分布：來源排序與 AI（tests/test_accuracy.py）、翻譯資源包（test_desktop.py）、翻譯資料包（test_data_pack.py）、分享與版本比對（test_patches.py）、一鍵安裝與加裝模組（test_install.py）、整包分享（test_full_pack.py）、同時多批 AI（test_codex_bridge.py）、檔案佔用（test_deployment.py）、防呆（test_safeguards.py：中斷還原、空間不足、選錯資料夾、查詢次數、重跑不寫入、數值與字形、補丁越界）、IMBlocker（test_imblocker.py）、Sweeper Maid（test_sweeper.py）、取放紀錄 Vonix Guardian（test_vonix.py）、建立伺服器與 spark、RCON（test_server_pack.py）。
 - 改動翻譯規則或套用流程後，在真實整合包的副本上跑完整流程並核對：套用檔案與清冊一致、重跑沒有新寫入、還原後與原始檔逐位元相同。改動整包分享後用真實整合包打包一次並在模擬清單上安裝一次；改動下載流程後對 CurseForge 實際下載一次小模組。真實 CurseForge 安裝無法自動測試，交付時說明。
 - UI 改動檢查亮／暗主題、小視窗、高 DPI、長文字、下拉選單；打包改動檢查 EXE 啟動、圖示、必要資源與不需 Python 的情境。
 - 本機測試：.venv-desktop 的 Python，PYTHONPATH=src;scripts、QT_QPA_PLATFORM=offscreen，python -m unittest discover -s tests（Windows 市集的 python 捷徑在沙箱會失敗）。EXE 可用 --smoke-test <資料夾> 截圖並自動結束。

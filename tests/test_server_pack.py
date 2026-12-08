@@ -8,7 +8,22 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from unittest import mock
+
 from mc_zh_tw_translator import server_pack as sp
+from mc_zh_tw_translator import spark
+
+
+def fake_spark_download(mod, home, progress=None, session=None, cancelled=None, pause=None):
+    """Stands in for patches.download_mod: tests never download (AGENTS.md)."""
+    path = Path(home)/'downloads'/'mods'/(mod['sha256']+'.jar'); path.parent.mkdir(parents=True, exist_ok=True)
+    jar(path, 'spark')
+    return path
+
+
+def setUpModule():
+    blocker = mock.patch('mc_zh_tw_translator.patches.download_mod', side_effect=fake_spark_download)
+    blocker.start(); unittest.addModuleCleanup(blocker.stop)
 
 
 def jar(path, mod, client_only=False):
@@ -245,7 +260,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(result['removed'][-1]['needs_file'], 'konkrete.jar')
         self.assertNotIn('lanprops.jar', starts.calls[0])  # declared client-only: out before the first start
         self.assertEqual(sorted(p.name for p in (server/sp.REMOVED_DIR).iterdir()), ['imblocker.jar', 'konkrete.jar', 'lanprops.jar', 'menu.jar'])
-        self.assertEqual(sorted(p.name for p in (server/'mods').iterdir()), ['content.jar', 'kubejs.jar'])
+        self.assertEqual(sorted(p.name for p in (server/'mods').iterdir()), ['content.jar', 'kubejs.jar', 'spark-1.10.124-neoforge.jar'])
         # Only what a server reads is copied; the translated quests and scripts come along.
         self.assertTrue((server/'config/ftbquests/quests/lang/zh_tw.snbt').exists())
         self.assertTrue((server/'kubejs/server_scripts/a.js').exists())
@@ -723,3 +738,101 @@ class FabricTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SparkTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); self.root = Path(tmp.name)
+
+    def test_files_chosen_by_loader_and_version(self):
+        folder = self.root/'srv'; (folder/'mods').mkdir(parents=True)
+        self.assertEqual(spark.choose('neoforge', '1.21.1', folder)[0]['fileName'], 'spark-1.10.124-neoforge.jar')
+        self.assertEqual(spark.choose('neoforge', '1.20.1', folder)[0]['fileName'], 'spark-1.10.53-forge.jar')
+        self.assertEqual(spark.choose('forge', '1.20.1', folder)[0]['fileName'], 'spark-1.10.53-forge.jar')
+        self.assertEqual(spark.choose('forge', '1.19.2', folder)[0]['fileName'], 'spark-1.10.37-forge.jar')
+        mod = spark.choose('forge', '1.20.1', folder)[0]
+        self.assertEqual(mod['url'], 'https://mediafilez.forgecdn.net/files/4738/952/spark-1.10.53-forge.jar')
+        self.assertIsNone(spark.choose('forge', '1.17.1', folder)[0])
+        self.assertIn('Fabric API', spark.choose('fabric', '1.21.1', folder)[1])
+        jar(folder/'mods/fabric-api.jar', 'fabric-api')
+        with zipfile.ZipFile(folder/'mods/fabric-api.jar', 'w') as z:
+            z.writestr('fabric.mod.json', json.dumps({'id': 'fabric-api'}))
+        self.assertEqual(spark.choose('fabric', '1.21.1', folder)[0]['fileName'], 'spark-1.10.109-fabric.jar')
+        for entry in spark.FILES:
+            self.assertRegex(entry[6], r'^[0-9a-f]{64}$'); self.assertLessEqual(entry[1], entry[2])
+
+    def test_installed_when_missing_and_background_profiler_off(self):
+        server = self.root/'srv'; (server/'mods').mkdir(parents=True)
+        result = spark.ensure(server, dict(kind='neoforge', mc='1.21.1'), self.root/'home')
+        self.assertEqual(result['state'], 'installed')
+        self.assertIn('spark', spark.jar_ids(server/'mods/spark-1.10.124-neoforge.jar'))
+        self.assertEqual(json.loads((server/spark.CONFIG).read_text(encoding='utf-8')), {'backgroundProfiler': False})
+
+    def test_existing_spark_kept_and_its_config_only_loses_background(self):
+        server = self.root/'srv'; (server/'mods').mkdir(parents=True); jar(server/'mods/renamed.jar', 'spark')
+        (server/'config/spark').mkdir(parents=True)
+        (server/spark.CONFIG).write_text(json.dumps({'backgroundProfiler': True, 'viewerUrl': 'x'}), encoding='utf-8')
+        with mock.patch('mc_zh_tw_translator.patches.download_mod') as download:
+            result = spark.ensure(server, dict(kind='neoforge', mc='1.21.1'), self.root/'home')
+        download.assert_not_called()
+        self.assertEqual(result['state'], 'present')
+        self.assertEqual(sorted(p.name for p in (server/'mods').iterdir()), ['renamed.jar'])
+        self.assertEqual(json.loads((server/spark.CONFIG).read_text(encoding='utf-8')),
+                         {'backgroundProfiler': False, 'viewerUrl': 'x'})
+
+    def test_switched_off_spark_and_unreadable_config_left_alone(self):
+        server = self.root/'srv'; (server/'mods').mkdir(parents=True); jar(server/'mods/spark.jar.disabled', 'spark')
+        self.assertEqual(spark.ensure(server, dict(kind='forge', mc='1.20.1'), self.root/'home')['state'], 'disabled')
+        (server/'mods/spark.jar.disabled').rename(server/'mods/spark.jar')
+        (server/'config/spark').mkdir(parents=True); (server/spark.CONFIG).write_text('{broken', encoding='utf-8')
+        result = spark.ensure(server, dict(kind='forge', mc='1.20.1'), self.root/'home')
+        self.assertIn('讀不懂', result['line']); self.assertEqual((server/spark.CONFIG).read_text(encoding='utf-8'), '{broken')
+
+    def test_download_failure_does_not_stop_the_server(self):
+        server = self.root/'srv'; (server/'mods').mkdir(parents=True)
+        def broken(*_a, **_k):
+            raise RuntimeError('連不上 CurseForge 的檔案伺服器，請確認網路後再試一次。')
+        result = spark.ensure(server, dict(kind='forge', mc='1.20.1'), self.root/'home', download=broken)
+        self.assertEqual(result['state'], 'failed'); self.assertIn('伺服器照常建立', result['line'])
+        self.assertFalse((server/spark.CONFIG).exists())
+
+    def test_build_adds_spark_and_says_so_without_touching_rcon(self):
+        instance = make_instance(self.root); before = tree_hash(instance)
+        result = sp.build_server(instance, self.root/'srv', self.root/'home', java=Path('C:/Java/bin/java.exe'),
+                                 download=fake_download, install=fake_install, start=FakeStarts(['ok']))
+        self.assertEqual(tree_hash(instance), before)
+        server = Path(result['folder'])
+        self.assertTrue((server/'mods/spark-1.10.124-neoforge.jar').is_file())
+        self.assertFalse(any(p.name == 'spark-1.10.124-neoforge.jar' for p in (instance/'mods').iterdir()))
+        self.assertIn('backgroundProfiler=false', (server/sp.NOTE_FILE).read_text(encoding='utf-8-sig'))
+        properties = (server/'server.properties').read_text(encoding='utf-8')
+        self.assertIn('enable-rcon=false', properties); self.assertIn('rcon.password=\n', properties)
+
+
+class LocalRconTests(unittest.TestCase):
+    def test_rcon_lines_come_from_this_computer_only_and_stay_off_in_the_trial(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); root = Path(tmp.name)
+        home = root/'home'; home.mkdir()
+        (home/sp.LOCAL_PROPERTIES).write_text('enable-rcon=true\nrcon.port=25575\nrcon.password=test-only-pw\n'
+                                               'broadcast-rcon-to-ops=false\nserver-port=1\nop-permission-level=1\n',
+                                               encoding='utf-8')
+        seen = []
+        def start(server, *_):
+            seen.append((server/'server.properties').read_text(encoding='utf-8'))
+            return dict(ok=True, text='', tail=[])
+        result = sp.build_server(make_instance(root), root/'srv', home, java=Path('C:/Java/bin/java.exe'),
+                                 download=fake_download, install=fake_install, start=start)
+        self.assertIn('enable-rcon=false', seen[0])
+        server = Path(result['folder'])
+        pairs = dict(line.split('=', 1) for line in (server/'server.properties').read_text(encoding='utf-8').splitlines()
+                     if line and not line.startswith('#'))
+        self.assertEqual((pairs['enable-rcon'], pairs['rcon.port'], pairs['rcon.password'], pairs['broadcast-rcon-to-ops']),
+                         ('true', '25575', 'test-only-pw', 'false'))
+        self.assertEqual((pairs['server-port'], pairs['op-permission-level']), ('25565', '4'), 'only RCON lines are copied')
+        note = (server/sp.NOTE_FILE).read_text(encoding='utf-8-sig')
+        self.assertNotIn('test-only-pw', note); self.assertIn(sp.LOCAL_PROPERTIES, note)
+
+    def test_without_the_file_rcon_stays_off(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); server = Path(tmp.name)
+        self.assertEqual(sp.write_default_properties(server, server/'no-home'), [])
+        self.assertIn('enable-rcon=false', (server/'server.properties').read_text(encoding='utf-8'))

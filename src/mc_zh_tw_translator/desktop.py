@@ -1184,7 +1184,7 @@ class MainWindow(QMainWindow):
                       if pack['status'] in ('exact','update','other_version') else '')
         name=server_pack.LOADER_NAMES[loader['kind']]
         text=(f"將用你電腦上的「{instance.name}」建立伺服器：\n{server}\n\n"
-              '1. 複製 mods、config、kubejs 等伺服器需要的資料夾（整合包本身不會被修改）。\n'
+              '1. 複製 mods、config、kubejs 等伺服器需要的資料夾（整合包本身不會被修改）；整合包沒有 spark（效能分析模組）時從 CurseForge 加裝，並關閉它的背景錄製。\n'
               f"2. 從 {name} 官方網站下載 {loader['version']} 版伺服器程式並核對校驗碼，它會再從官方下載 Minecraft 伺服器（共約數百 MB）。\n"
               f'3. 自動試開伺服器，玩家端專用的模組會移到「{server_pack.REMOVED_DIR}」資料夾（不刪除），直到開得起來。\n'
               '4. 寫好 run.bat，之後雙擊就能開伺服器。\n\n'

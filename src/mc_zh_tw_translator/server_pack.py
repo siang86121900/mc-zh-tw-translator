@@ -633,14 +633,41 @@ white-list=false
 """
 
 
-def write_default_properties(server: Path) -> None:
-    """User's defaults for newly built servers; retain extra properties added by newer versions."""
+# RCON lines copied onto every new server from a file on this computer only (使用者 2026-12-08: the four
+# lines of the server set up that day, same password). The password never goes into the source, which is
+# public, nor into 伺服器說明.txt; without the file RCON stays off as in DEFAULT_PROPERTIES.
+LOCAL_PROPERTIES = 'server_rcon.properties'
+RCON_KEYS = ('enable-rcon', 'rcon.port', 'rcon.password', 'broadcast-rcon-to-ops')
+
+
+def local_properties(home: Path | None) -> list[str]:
+    """The RCON lines of home/server_rcon.properties; anything else in the file is ignored."""
+    if home is None:
+        return []
+    try:
+        text = (Path(home)/LOCAL_PROPERTIES).read_text(encoding='utf-8-sig')
+    except OSError:
+        return []
+    found = {}
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition('=')
+        if sep and key.strip() in RCON_KEYS:
+            found[key.strip()] = value.strip()
+    return [f'{k}={v}' for k, v in found.items()]
+
+
+def write_default_properties(server: Path, home: Path | None = None) -> list[str]:
+    """User's defaults for newly built servers, then this computer's RCON lines; retain extra properties
+    added by newer versions. Returns the RCON keys taken from this computer."""
     path = server/'server.properties'
     lines = path.read_text(encoding='utf-8', errors='replace').splitlines() if path.exists() else []
+    overrides = {line.split('=', 1)[0]: line for line in local_properties(home)}
+    defaults = '\n'.join(overrides.get(line.split('=', 1)[0], line) for line in DEFAULT_PROPERTIES.splitlines())+'\n'
     keys = {line.split('=', 1)[0] for line in DEFAULT_PROPERTIES.splitlines()}
     extra = [line for line in lines if line.split('=', 1)[0] not in keys]
-    path.write_text('\n'.join(extra)+'\n'+DEFAULT_PROPERTIES if extra else '#Minecraft server properties\n'+DEFAULT_PROPERTIES,
+    path.write_text('\n'.join(extra)+'\n'+defaults if extra else '#Minecraft server properties\n'+defaults,
                     encoding='utf-8')
+    return list(overrides)
 
 
 def set_property(server: Path, key: str, value) -> None:
@@ -872,9 +899,12 @@ def last_error(tail) -> str:
 
 def build_server(instance: Path, parent: Path, home: Path, notify=lambda *_: None, cancelled=lambda: False,
                  java: Path | None = None, memory_mb: int = 8192, name: str = '',
-                 download=download_installer, install=install_loader, start=try_start, max_tries=MAX_TRIES) -> dict:
+                 download=download_installer, install=install_loader, start=try_start, max_tries=MAX_TRIES,
+                 add_spark=None) -> dict:
     """Make the server folder and try it until it starts. The player has agreed to the EULA before this runs."""
     instance = Path(instance); loader = loader_of(instance)
+    if add_spark is None:
+        from .spark import ensure as add_spark
     if java is None:
         java, _ = find_java(loader['mc'])
     server = target_folder(parent, name or instance.name, instance)
@@ -890,11 +920,18 @@ def build_server(instance: Path, parent: Path, home: Path, notify=lambda *_: Non
         move_mod(server, jar_name)
         result['removed'].append(dict(file=jar_name, mod='', kind='declared',
                                       detail='"environment": "client"' if loader['kind'] == 'fabric' else 'clientSideOnly=true'))
+    # spark on every new server (使用者 2026-12-08), its background profiler off; never stops the build.
+    try:
+        result['spark'] = add_spark(server, loader, home, notify, cancelled)
+    except InterruptedError as exc:
+        raise Stopped('已停止。') from exc
     installer = download(loader, home, notify, cancelled=cancelled)
     install(server, installer, java, notify, cancelled, loader=loader)
     args = args_file(server)
     (server/'eula.txt').write_text(f'# Agreed in MC Translator by the player ({EULA_URL})\neula=true\n', encoding='utf-8')
-    write_default_properties(server)
+    write_default_properties(server, home)
+    # RCON stays off in the trial: another server on this computer may already use its port.
+    set_property(server, 'enable-rcon', 'false')
     # A free port for the trial, so another server already running on this computer does not get in the way.
     set_property(server, 'server-port', free_port())
     # The trial builds a world of its own, removed afterwards: the player's first start makes a fresh,
@@ -956,7 +993,7 @@ def build_server(instance: Path, parent: Path, home: Path, notify=lambda *_: Non
         else:
             result['problem'] = f'試了 {max_tries} 次仍開不起來，已停止嘗試。'
     finally:
-        write_default_properties(server)
+        result['rcon_local'] = write_default_properties(server, home)
         trial = server/TRIAL_WORLD
         if trial.is_dir() and trial.parent == server:
             shutil.rmtree(trial, ignore_errors=True)
@@ -982,6 +1019,10 @@ def write_note(server: Path, result: dict, instance: Path) -> None:
             if x.get('detail') and x['kind'] != 'declared':
                 lines.append(f"    當機紀錄：{x['detail'][:200]}")
         lines.append('')
+    if result.get('rcon_local'):
+        lines += ['RCON 設定照你電腦上 MCTranslatorData 裡的 '+LOCAL_PROPERTIES+' 寫入 server.properties（密碼不寫在這份說明）。', '']
+    if result.get('spark'):
+        lines += [result['spark']['line'], '']
     if result.get('problem'):
         lines += ['伺服器還沒有成功開啟：'+result['problem'], '']
     elif result['ok']:
